@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 
-import { normalizeTags } from './store.mjs';
-import { resolveInside } from './fsx.mjs';
-import { classify, canWrite, STATE_RELS } from './policy.mjs';
-import { noteFileName } from './prompts.mjs';
-import { noteTemplateById, NOTE_TEMPLATES } from './note-templates.mjs';
+import { normalizeTags } from '../miniapp/node/store.mjs';
+import { resolveInside } from '../miniapp/node/fsx.mjs';
+import { classify, canWrite, STATE_RELS } from '../miniapp/node/policy.mjs';
+import { noteFileName } from '../miniapp/node/prompts.mjs';
+import { noteTemplateById, NOTE_TEMPLATES } from '../miniapp/node/note-templates.mjs';
 
 let checks = 0;
 const check = (label, fn) => {
