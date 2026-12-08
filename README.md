@@ -10,6 +10,7 @@ The page is in Chinese, like the learning method it follows (Matt Pocock's teach
 - **Curriculum**: the main conversation writes a 3–6 module curriculum into `.workbench/curriculum.json` plus a human-readable `CURRICULUM.md`. Regenerating it keeps existing lesson titles, claimed files and statuses.
 - **Lessons**: each lesson has a branch conversation that writes one self-contained HTML lesson into `lessons/`. Every lesson is required to stand alone: when it needs earlier knowledge, it recaps it in one or two sentences and links back.
 - **Annotations and notes**: select text in a lesson to annotate it; a note conversation distils chosen lessons and annotations into Markdown under `notes/`.
+- **Undo and reset**: withdraw the last turn of any conversation (the opening prompt is protected); reset a workspace's course environment only after a dry run lists every path it deletes. Notes, the shared stylesheet and the teacher preset stay.
 - **Code links**: a file link inside a lesson (`main.py:608`, `main.py:46–48`) opens a floating code panel at that line, without leaving the app.
 - **Workspace management**: create or import learning folders, regenerate a lesson, clean generated artifacts, and switch models.
 
@@ -31,7 +32,7 @@ The package declares `agentAccess`, `agentConcurrency` and `surface.window`, who
 ## Tested environment
 
 - MiniMax Code 3.1.19 on Windows 11 (10.0.26200), using the Node runtime provided by the app.
-- Tested: setup; curriculum generation and regeneration; lesson generation, rewrite and clean-then-regenerate; annotations and highlights; note extraction; the code-link panel; workspace create, import and remove.
+- Tested: setup; curriculum generation, regeneration and rewrite-then-reset; lesson generation, rewrite and clean-then-regenerate; annotations, highlights and deleting an annotation; note extraction; the code-link panel; undo, including the protected opening turn; reset with its dry run; per-page reading position and practice counts; workspace create, import and remove.
 - Not tested: macOS, Linux, clients older than 3.1.19, and very long conversations.
 
 ## Data & access

@@ -17,18 +17,24 @@ import {
   nodeWriteCursor,
   normalizeTags,
   nodeWritesAfter,
+  curriculumChanged,
+  EMPTY_CURRICULUM,
   readCurriculumBackup,
   readMeta,
+  readRawCurriculum,
+  wantsRewrite,
   readMission,
   readTeacher,
   reconcileWorkspaceFiles,
   registerWorkspace,
   saveSession,
   sessionSummary,
+  trimLastTurn,
   writeContextFile,
   writeMeta,
 } from './store.mjs';
 import { readText, resolveInside, writeText } from './fsx.mjs';
+import { resetCourses } from './clean.mjs';
 import {
   canWrite,
   classify,
@@ -665,7 +671,35 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
       // The Agent rewrites curriculum.json from scratch; merge it onto the
       // pre-turn snapshot so lesson sessions, files and status survive.
       const backup = await readCurriculumBackup(ws.root);
-      const imported = await importCurriculum(ws.root, meta, backup ? { previous: backup } : {});
+      // A rewrite starts over even when the Agent chose to keep old titles: the
+      // user's wording is the explicit choice, and the Agent rewriting the file
+      // is what proves it actually did the work instead of only asking back.
+      const raw = await readRawCurriculum(ws.root);
+      const asked =
+        wantsRewrite(
+          [...(session.messages || [])].reverse().find((message) => message.role === 'user')?.text,
+        ) && curriculumChanged(raw, backup);
+      const forceRestart = raw?.restart === true || asked;
+      const imported = await importCurriculum(
+        ws.root,
+        meta,
+        forceRestart ? { previous: EMPTY_CURRICULUM } : backup ? { previous: backup } : {},
+      );
+      if (forceRestart || imported.restarted) {
+        // The app's 「重写课纲」 or a main-session rewrite that wrote
+        // "restart": true: the new syllabus owns the workspace, so nothing from
+        // the old course environment may survive beside it.
+        const reset = await resetCourses(ws.root);
+        session.messages.push(
+          makeMessage(
+            'system',
+            `课纲已重写：旧课程、学习记录、批注与 ${reset.sessions} 个课程会话已重置，从第 1 课重新开始。`,
+            { kind: 'policy' },
+          ),
+        );
+        await saveSession(ws.root, session);
+        emit(ws.id, { t: 'session', sessionId: session.id, session: summary(session) });
+      }
       if (imported.curriculum.modules.length && onCurriculumImported) {
         onCurriculumImported(ws);
       }
@@ -1297,7 +1331,41 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     return { noteId: id, sessionId: sid, path: target };
   }
 
-  async function curriculumTurn(ws) {
+  /**
+   * 撤回: drop the last user turn from this session so the Agent no longer has
+   * it in context. Files the turn already wrote are not restored — that is what
+   * 「重新生成」 or 清理 is for.
+   */
+  async function undoTurn(ws, sessionId) {
+    const session = await getSession(ws.root, sessionId);
+    if (!session) {
+      const error = new Error('session_not_found');
+      error.code = 'NOT_FOUND';
+      throw error;
+    }
+    if (session.running) {
+      const error = new Error('session_busy');
+      error.code = 'BUSY';
+      throw error;
+    }
+    const removed = trimLastTurn(session);
+    if (!removed) {
+      const lastUser = [...(session.messages || [])].reverse().find((message) => message.role === 'user');
+      const seed = Boolean(lastUser && lastUser.kind === 'seed');
+      const error = new Error(seed ? 'seed_turn' : 'nothing_to_undo');
+      error.code = seed ? 'SEED_TURN' : 'NOTHING_TO_UNDO';
+      throw error;
+    }
+    session.pending = null;
+    session.permissions = [];
+    session.interrupted = false;
+    session.updatedAt = Date.now();
+    await saveSession(ws.root, session);
+    emit(ws.id, { t: 'session', sessionId: session.id, session: summary(session) });
+    return { removed, session: summary(session) };
+  }
+
+  async function curriculumTurn(ws, { restart = false } = {}) {
     const snap = await loadSnapshot(ws);
     if (!snap.workspace.configured) {
       const error = new Error('setup_required');
@@ -1307,11 +1375,11 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     const { session } = await ensureMainSession(ws);
     const rulesPath = contractPath(ws.root);
     // runTurn backs the curriculum up before the rewrite; importCurriculum merges
-    // lesson state back from it after the turn.
+    // lesson state back from it after the turn — unless this is a rewrite.
     await runTurn({
       ws,
       session,
-      prompt: curriculumPrompt({ workspace: ws, rulesPath }),
+      prompt: curriculumPrompt({ workspace: ws, rulesPath, restart }),
       promptKind: 'task',
     });
     return { sessionId: session.id };
@@ -1344,6 +1412,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     continueTurn,
     cancelAll,
     startNoteJob,
+    undoTurn,
     curriculumTurn,
     abortAll,
   };
