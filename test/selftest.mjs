@@ -17,7 +17,7 @@ import {
 import { resetCourses, resetWorkspace } from '../miniapp/node/clean.mjs';
 import { resolveInside } from '../miniapp/node/fsx.mjs';
 import { classify, canWrite, STATE_RELS } from '../miniapp/node/policy.mjs';
-import { noteFileName } from '../miniapp/node/prompts.mjs';
+import { lessonFollowUpRule, noteFileName } from '../miniapp/node/prompts.mjs';
 import { noteTemplateById, NOTE_TEMPLATES } from '../miniapp/node/note-templates.mjs';
 
 let checks = 0;
@@ -63,6 +63,21 @@ await check('canWrite: 提炼会话只写笔记', () => {
 await check('canWrite: 课程会话只写自己那一课', () => {
   assert.equal(canWrite('lesson', 'lessons/a.html', { targetFile: 'lessons/a.html' }), true);
   assert.equal(canWrite('lesson', 'lessons/b.html', { targetFile: 'lessons/a.html' }), false);
+});
+
+await check('lessonFollowUpRule: 只答疑不动文件，点名才改本课，整节重写交给按钮', () => {
+  const rule = lessonFollowUpRule({ title: '第 3 课 · 路由', target: 'C:\\ws\\lessons\\0003-x.html' });
+  assert.match(rule, /0003-x\.html/, '规则里没有本课文件路径');
+  assert.match(rule, /不要动文件/, '没有禁止纯答疑时改文件');
+  assert.match(rule, /让用户点课程页的「重新生成」/, '没把整节重写交回按钮');
+  assert.match(rule, /不改课纲/, '没有课纲边界');
+});
+
+await check('源级守卫：追问轮带规则层，文件没变不刷新课纲', () => {
+  const agent = readFileSync(new URL('../miniapp/node/agent.mjs', import.meta.url), 'utf8');
+  const wired = agent.match(/const rule = lessonRuleFor\(ws, session\)/g) || [];
+  assert.equal(wired.length, 2, 'send 与 continueTurn 都要带追问规则');
+  assert.match(agent, /untouched && current\.file === target/, '纯答疑也会刷新课纲时间戳');
 });
 
 await check('resolveInside: 词法越界被拒绝', () => {
